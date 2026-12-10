@@ -20,7 +20,7 @@ runs:
       uses: eProsima/eProsima-CI/ubuntu/install_apt_packages@v0
       with:
         packages: zstd
-        update: false
+        update: true
         upgrade: false
 
     - name: Normalize folder paths
