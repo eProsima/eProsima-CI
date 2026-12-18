@@ -48,6 +48,16 @@ runs:
 
     - name: Get related branch from remote repository
       id: deduce_branch
+      # Every value goes through the environment instead of being expanded into the script: branch names
+      # come from the pull request and would otherwise run as shell code.
+      env:
+        REMOTE_REPOSITORY: ${{ inputs.remote_repository }}
+        FALLBACK_BRANCH: ${{ inputs.fallback_branch }}
+        SKIP_BASE: ${{ inputs.skip_base }}
+        OUR_TOKEN: ${{ inputs.token }}
+        EVENT_NAME: ${{ github.event_name }}
+        HEAD_REF: ${{ github.head_ref }}
+        BASE_REF: ${{ github.base_ref }}
       run: |
 
         # Function to check if a branch exists in a remote repository
@@ -62,10 +72,10 @@ runs:
         {
           ret="false";
 
-          if [[ $(git "${git_auth[@]}" ls-remote ${1} refs/heads/${2} | wc -l | sed 's/ //g') != 0 ]]
+          if [[ $(git "${git_auth[@]}" ls-remote "${1}" "refs/heads/${2}" | wc -l | sed 's/ //g') != 0 ]]
           then
             ret="true"
-          elif [[ $(git "${git_auth[@]}" ls-remote ${1} refs/tags/${2} | wc -l | sed 's/ //g') != 0 ]]
+          elif [[ $(git "${git_auth[@]}" ls-remote "${1}" "refs/tags/${2}" | wc -l | sed 's/ //g') != 0 ]]
           then
             ret="true"
           fi
@@ -76,14 +86,13 @@ runs:
         # Start by assuming we will fail
         exit_code=1
 
-        remote_repo=https://github.com/${{ inputs.remote_repository }}.git
-        result_branch=${{ inputs.fallback_branch }}
-        skip_base=${{ inputs.skip_base }}
+        remote_repo="https://github.com/${REMOTE_REPOSITORY}.git"
+        result_branch="${FALLBACK_BRANCH}"
+        skip_base="${SKIP_BASE}"
 
         # Send the token as an HTTP header (as actions/checkout does) instead of embedding it in the URL,
         # as some libcurl versions make git drop URL credentials. The empty value resets any inherited header.
         git_auth=()
-        OUR_TOKEN=${{ inputs.token }}
         if [ -n "$OUR_TOKEN" ]; then
           auth_basic=$(printf 'x-access-token:%s' "$OUR_TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::${auth_basic}"
@@ -91,35 +100,35 @@ runs:
         fi
 
         # This is a PR event -> deduce which branch to use
-        if [[ ${{ github.event_name }} == "pull_request" ]]
+        if [[ "${EVENT_NAME}" == "pull_request" ]]
         then
           # Attempt to use PR's source branch
-          if [[ $(branch_exists ${remote_repo} ${{ github.head_ref }}) == "true" ]]
+          if [[ $(branch_exists "${remote_repo}" "${HEAD_REF}") == "true" ]]
           then
-            result_branch=${{ github.head_ref }}
+            result_branch="${HEAD_REF}"
             exit_code=0
           fi
 
           # Attempt to use PR's base branch
-          if [ ${exit_code} == "1" ] && [ ${skip_base} == "false" ] && [ $(branch_exists ${remote_repo} ${{ github.base_ref }}) == "true" ]
+          if [ ${exit_code} == "1" ] && [ "${skip_base}" == "false" ] && [ "$(branch_exists "${remote_repo}" "${BASE_REF}")" == "true" ]
           then
-            result_branch=${{ github.base_ref }}
+            result_branch="${BASE_REF}"
             exit_code=0
           fi
 
           # Attempt to use fallback branch, which will most likely be the base anyways.
           # This is just in case the PR was to an intermediate branch
-          if [ ${exit_code} == "1" ] && [ $(branch_exists ${remote_repo} ${{ inputs.fallback_branch }}) == "true" ]
+          if [ ${exit_code} == "1" ] && [ "$(branch_exists "${remote_repo}" "${FALLBACK_BRANCH}")" == "true" ]
           then
-            result_branch=${{ inputs.fallback_branch }}
+            result_branch="${FALLBACK_BRANCH}"
             exit_code=0
           fi
 
         # This is not a PR event -> check if fallback branch exists in the remote repository
         else
-          if [[ $(branch_exists ${remote_repo} ${{ inputs.fallback_branch }}) == "true" ]]
+          if [[ $(branch_exists "${remote_repo}" "${FALLBACK_BRANCH}") == "true" ]]
           then
-            result_branch=${{ inputs.fallback_branch }}
+            result_branch="${FALLBACK_BRANCH}"
             exit_code=0
           fi
         fi
@@ -128,7 +137,7 @@ runs:
         if [[ ${exit_code} == "0" ]]
         then
           echo "Using deduced branch '${result_branch}' for ${remote_repo} repository"
-          echo "deduced_branch=${result_branch}" >> $GITHUB_OUTPUT
+          echo "deduced_branch=${result_branch}" >> "$GITHUB_OUTPUT"
         else
           echo "No deduced branch found for ${remote_repo} repository"
         fi
